@@ -278,7 +278,7 @@ class PTU(object):
 
     def resetTiltAxis(self):
         resp = self.send(b'RT ')
-        if resp[0].replace(' ','') != '*!T!T':
+        if resp.strip() != '!T!T*':  # *!T!T or !T!T*?
             warn('Tilt reset response: ' + resp, RuntimeWarning)
             return False
         else:
@@ -286,7 +286,7 @@ class PTU(object):
         
     def resetPanAxis(self):
         resp = self.send(b'RP ')
-        if resp[0].replace(' ','') != '*!P!P':
+        if resp.strip() != '!P!P*':  # *!P!P or !P!P*?
             warn('Pan reset response: ' + resp, RuntimeWarning)
             return False
         else:
@@ -294,7 +294,7 @@ class PTU(object):
         
     def resetBothAxes(self):
         resp = self.send(b'RE ')
-        if resp[0].replace(' ','') != '*!T!T!P!P':
+        if resp.strip() != '!T!T!P!P*':  # *!T!T!P!P or !T!T!P!P*?
             warn('Tile and Pan reset response: ' + resp, RuntimeWarning)
             return False
         else:
