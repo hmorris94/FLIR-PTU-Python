@@ -63,10 +63,10 @@ class PTU(object):
         '''Returns serial response as a string.'''
         return self.serial.read_until(self._TERM).decode()
 
-    def __handle_async_input(self, contents):
+    def __handle_async_input(self, contents: bytes):
         '''Read buffer should generally be empty before sending commands.
         This is called otherwise.'''
-        warn('Device asynchronously displayed: ' + contents.encode(),
+        warn('Device asynchronously displayed: ' + contents.decode(),  # .decode()?
              category=RuntimeWarning)
 
     # Functions to determine initial states
@@ -126,9 +126,9 @@ class PTU(object):
         minPan = int(self.send(b'PNU ')[26:])
         # len('* Maximum Pan position is ') == 26
         maxPan = int(self.send(b'PXU ')[26:])
-        # len('* Minimum Tilt user defined position is ') == 40
+        # len('* Minimum Tilt position is ') == 27
         minTilt = int(self.send(b'TNU ')[27:])
-        # len('* Maximum Tilt user defined position is ') == 40
+        # len('* Maximum Tilt position is ') == 27
         maxTilt = int(self.send(b'TXU ')[27:])
         return minPan, maxPan, minTilt, maxTilt
 
@@ -148,7 +148,7 @@ class PTU(object):
         '''Returns current control mode ('pos' or 'vel').'''
         response = self.send(b'C ')
         # '* Independent speed control mode'
-        return 'pos' if (response.split()[2].lower() == "independent") else 'vel'
+        return 'pos' if (response.split()[1].lower() == "independent") else 'vel'
 
     # Define a few properties
 
@@ -273,6 +273,32 @@ class PTU(object):
             return response[len(command):len(response) - len(self._TERM)]
         else:
             return response[:len(response) - len(self._TERM)]
+    
+    # Reset Commands
+
+    def resetTiltAxis(self):
+        resp = self.send(b'RT ')
+        if resp.strip() != '!T!T*':  # *!T!T or !T!T*?
+            warn('Tilt reset response: ' + resp, RuntimeWarning)
+            return False
+        else:
+            return True 
+        
+    def resetPanAxis(self):
+        resp = self.send(b'RP ')
+        if resp.strip() != '!P!P*':  # *!P!P or !P!P*?
+            warn('Pan reset response: ' + resp, RuntimeWarning)
+            return False
+        else:
+            return True 
+        
+    def resetBothAxes(self):
+        resp = self.send(b'RE ')
+        if resp.strip() != '!T!T!P!P*':  # *!T!T!P!P or !T!T!P!P*?
+            warn('Tile and Pan reset response: ' + resp, RuntimeWarning)
+            return False
+        else:
+            return True 
 
     # Set pan and tilt values
 
@@ -282,7 +308,7 @@ class PTU(object):
 
         resp = self.send(b'PNU' + str(int(minimum)).encode() + b' ')
         if resp[0] != '*':
-            warn('Pan minumum limit response: ' + resp, RuntimeWarning)
+            warn('Pan minimum limit response: ' + resp, RuntimeWarning)
             ret = False
 
         resp = self.send(b'PXU' + str(int(maximum)).encode() + b' ')
@@ -298,7 +324,7 @@ class PTU(object):
 
         resp = self.send(b'TNU' + str(int(minimum)).encode() + b' ')
         if resp[0] != '*':
-            warn('Tilt minumum limit response: ' + resp, RuntimeWarning)
+            warn('Tilt minimum limit response: ' + resp, RuntimeWarning)
             ret = False
 
         resp = self.send(b'TXU' + str(int(maximum)).encode() + b' ')
@@ -430,14 +456,14 @@ class PTU(object):
     def getPanSpeed(self):
         '''Returns current panning speed.'''
         resp = self.send(b'PD ')
-        # len('* Current Pan position is ') == 26
-        return int(resp[26:])
+        # '* Current Pan speed is 0 positions/sec' split token = 5
+        return int(resp.split()[5])
 
     def getTiltSpeed(self):
         '''Returns current tilting speed.'''
         resp = self.send(b'TD ')
-        # len('* Current Tilt position is ') == 27
-        return int(resp[27:])
+        # '* Current Tile speed is 0 positions/sec' split token = 5
+        return int(resp.split()[5])
 
     def getSpeed(self):
         '''Returns current panning and tilting speed.'''
@@ -532,7 +558,7 @@ class PTU(object):
         return int(resp[26:])
 
     def getTargetPosition(self):
-        '''Returns pan and tilt positiosn that PTU may be currently moving
+        '''Returns pan and tilt position that PTU may be currently moving
         towards.'''
         return self.getTargetPanPosition(), self.getTargetTiltPosition()
 
@@ -561,3 +587,52 @@ class PTU(object):
     def tiltAngleToPosition(self, angle):
         '''Convert an angle (in degrees) to a number of tilt positions.'''
         return round(angle / (self.tiltResolution / 3600))
+    
+    # Convert steps to degrees
+
+    def panPositionToAngle(self,angle_steps):
+        '''Convert an pan position (in steps) to a degree of pan position.'''
+        return angle_steps * (self.panResolution / 3600)
+    
+    def tiltPositionToAngle(self,angle_steps):
+        '''Convert an tilt position (in steps) to a degree of tile position.'''
+        return angle_steps * (self.tiltResolution / 3600)
+    
+    # Position functions using degrees
+
+    def setPanPositionDeg(self, pos, blocking=False):
+        '''Command PTU to go to a pan position in degrees.'''
+        return self.setPanPosition(self.panAngleToPosition(pos))
+
+    def setTiltPositionDeg(self, pos, blocking=False):
+        '''Command PTU to go to a tilt position in degrees.'''
+        return self.setTiltPosition(self.tiltAngleToPosition(pos))
+
+    def setPositionDeg(self, pan, tilt, blocking=False):
+        '''Command PTU to go to a pan and tilt position using degrees.'''
+        resp1 = self.setPanPositionDeg(pan, blocking=False)
+        resp2 = self.setTiltPositionDeg(tilt, blocking=blocking)
+
+        return (resp1 and resp2)
+    
+    def getPanPositionDeg(self):
+        '''Returns current pan position in degrees.'''
+        return self.panPositionToAngle(self.getPanPosition())
+
+    def getTiltPositionDeg(self):
+        '''Returns current tilt position in degrees.'''
+        return self.tiltPositionToAngle(self.getTiltPosition())
+    
+    def getPositionDeg(self):
+        '''Returns current pan and tilt position in degrees.'''
+        return self.getPanPositionDeg(), self.getTiltPositionDeg()
+    
+    # Utility methods
+    def isMoving(self):
+        '''Returns true if PTU is moving.'''
+        if (self.getPanSpeed() > 0) or (self.getTiltSpeed() > 0):
+            return True
+        else:
+            return False
+        
+    
